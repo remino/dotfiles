@@ -5,57 +5,53 @@ set -eu
 mode=${1:?missing mode}
 socket=${2:?missing tmux socket path}
 client=${3:-}
-enabled_after=300
 state_root=${XDG_STATE_HOME:-"$HOME/.local/state"}
 state_dir="$state_root/tmux"
-state_file="$state_dir/autolock"
+disabled_file="$state_dir/autolock.disabled"
+legacy_state_file="$state_dir/autolock"
 
-saved_state() {
-	state=disabled
-	if [ -r "$state_file" ]; then
-		IFS= read -r state < "$state_file" || true
-	fi
-	[ "$state" = enabled ] && printf '%s\n' enabled || printf '%s\n' disabled
-}
-
-set_timeout() {
-	timeout=$1
-	target_session=${2:-}
-	if [ -n "$target_session" ]; then
-		tmux -S "$socket" set-option -t "$target_session" lock-after-time "$timeout"
-	else
-		tmux -S "$socket" set-option -g lock-after-time "$timeout"
-	fi
-}
-
-apply_state() {
-	if [ "$1" = disabled ]; then
-		timeout=0
-	else
-		timeout=$enabled_after
-	fi
-	set_timeout "$timeout"
-	tmux -S "$socket" list-sessions -F '#{session_id}' | while IFS= read -r target_session; do
-		set_timeout "$timeout" "$target_session"
+# Keep the timer on in tmux and let lock.sh make the shared decision.  This
+# avoids per-session timeout settings drifting away from the user's toggle.
+clear_session_timeouts() {
+	tmux -S "$socket" set-option -g lock-after-time 300
+	tmux -S "$socket" list-sessions -F '#{session_id}' | while IFS= read -r session; do
+		tmux -S "$socket" set-option -u -t "$session" lock-after-time
 	done
+}
+
+initialize_state() {
+	mkdir -p "$state_dir"
+
+	# Migrate the previous enabled/disabled state, then retain its default of
+	# automatic locking being off for installations without a state file.
+	if [ ! -e "$disabled_file" ] && [ -r "$legacy_state_file" ]; then
+		legacy_state=
+		IFS= read -r legacy_state < "$legacy_state_file" || true
+		[ "$legacy_state" = enabled ] || : > "$disabled_file"
+	elif [ ! -e "$disabled_file" ] && [ ! -e "$legacy_state_file" ]; then
+		: > "$disabled_file"
+	fi
+}
+
+is_enabled() {
+	[ ! -e "$disabled_file" ]
 }
 
 case "$mode" in
 	apply)
-		apply_state "$(saved_state)"
+		initialize_state
+		clear_session_timeouts
 		;;
 	toggle)
-		current_after="$(tmux -S "$socket" show-options -g -v lock-after-time)"
-		if [ "$current_after" -eq 0 ]; then
-			state=enabled
-			message="Automatic lock enabled (5 minutes)"
-		else
-			state=disabled
+		initialize_state
+		if is_enabled; then
+			: > "$disabled_file"
 			message="Automatic lock disabled"
+		else
+			rm -f "$disabled_file"
+			message="Automatic lock enabled (5 minutes)"
 		fi
-		mkdir -p "$state_dir"
-		printf '%s\n' "$state" > "$state_file"
-		apply_state "$state"
+		clear_session_timeouts
 		[ -z "$client" ] || tmux -S "$socket" display-message -c "$client" "$message"
 		;;
 	*)
