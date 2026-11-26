@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # portable
+# Run with: curl -fsSL https://remino.net/run/shell | bash
+# Documentation: https://github.com/remino/dotfiles/blob/master/.github/README.md
 
 VERSION='0.1.0'
 
@@ -39,9 +41,12 @@ portable_shell_main() {
 	done
 
 	_require bash curl git zsh
+	# tmux uses SHELL for new panes when no configuration has set default-shell
+	# yet. Keep its panes consistent with the portable Zsh session.
+	export SHELL="$(command -v zsh)"
 	_welcome
 
-	REPOSITORY="${DOTFILES_REPOSITORY:-$DEFAULT_REPOSITORY}"
+	REPOSITORY="${DOTFILES_REPO:-$DEFAULT_REPOSITORY}"
 	YADM_URL="${DOTFILES_YADM_URL:-$DEFAULT_YADM_URL}"
 	YADM_SHA256="${DOTFILES_YADM_SHA256:-$DEFAULT_YADM_SHA256}"
 	NVIM_REPOSITORY="${DOTFILES_NVIM_REPOSITORY:-$DEFAULT_NVIM_REPOSITORY}"
@@ -102,7 +107,7 @@ _welcome() {
 ▄▄▄▄▄▄▄   ▄▄▄▄▄▄▄  ▄       ▄  ▄  ▄▄     ▄    ▄▄▄▄▄
 █      █  █▄▄▄▄▄   █▀▄   ▄▀█  █  █ ▀▄   █  ▄▀     ▀▄
 █▀▀▀▀▀█   █        █  ▀▄▀  █  █  █   ▀▄ █  ▀▄     ▄▀
-▀      ▀  ▀▀▀▀▀▀▀  ▀       ▀  ▀  ▀     ▀▀    ▀▀▀▀▀▀
+▀      ▀  ▀▀▀▀▀▀▀  ▀       ▀  ▀  ▀     ▀▀    ▀▀▀▀▀
 ▄▄▄▄▄▄▄     ▄▄▄▄▄    ▄▄▄▄▄▄▄  ▄▄▄▄▄▄▄  ▄  ▄         ▄▄▄▄▄▄▄   ▄▄▄▄▄▄
 █      █  ▄▀     ▀▄     █     █▄▄▄▄▄   █  █         █▄▄▄▄▄   ▀▄▄▄▄▄▄
 █      █  ▀▄     ▄▀     █     █        █  █         █        ▄      █
@@ -159,13 +164,57 @@ _sha256() {
 }
 
 _start_shell() {
-	# curl | bash gives this script a pipe for stdin. An interactive shell must
-	# instead read from the invoking terminal so prompts remain answerable.
-	if [ -t 1 ] && [ -r /dev/tty ]; then
-		zsh -i < /dev/tty
-	else
-		zsh -i
+	# curl | bash can leave one or more standard streams connected to a pipe.
+	# Reattach only stdin to the concrete controlling-terminal device. Leave
+	# stdout and stderr alone: they are how the caller sees the shell and tmux.
+	local terminal tty_name
+	local launch_shell
+
+	launch_shell() {
+		# On Linux, a shell launched from a pipeline can still lack the terminal
+		# process semantics tmux needs, even after stdin is reattached. script(1)
+		# gives the disposable shell a real pty while preserving its visible output.
+		if [ ! -t 0 ] && [ "$(uname -s)" = 'Linux' ] && command -v script > /dev/null 2>&1; then
+			script -qefc 'exec zsh -i' /dev/null < "$1"
+		else
+			zsh -i < "$1"
+		fi
+	}
+
+	# Command substitution changes stdout into a pipe, but stderr remains the
+	# caller's terminal in a normal curl | bash invocation.
+	terminal="$(tty <&2 2> /dev/null || true)"
+	if [ "$terminal" != '/dev/tty' ] && [ -n "$terminal" ] && [ -r "$terminal" ]; then
+		launch_shell "$terminal"
+		return
 	fi
+
+	# /dev/tty hides the concrete path. ps exposes the controlling terminal on
+	# both macOS and Linux, including SystemRescue.
+	tty_name="$(ps -p "$$" -o tty= 2> /dev/null | tr -d '[:space:]' || true)"
+	case "$tty_name" in
+		'' | '?'* | '-') ;;
+		*)
+			terminal="/dev/$tty_name"
+			if [ "$terminal" != '/dev/tty' ] && [ -r "$terminal" ]; then
+				launch_shell "$terminal"
+				return
+			fi
+			;;
+	esac
+
+	# Linux virtual consoles expose the active, concrete tty here. This covers
+	# rescue environments where both tty and ps report only the /dev/tty alias.
+	if [ -r /sys/class/tty/tty0/active ]; then
+		tty_name="$(cat /sys/class/tty/tty0/active 2> /dev/null || true)"
+		terminal="/dev/$tty_name"
+		if [ -n "$tty_name" ] && [ -r "$terminal" ]; then
+			launch_shell "$terminal"
+			return
+		fi
+	fi
+
+	zsh -i
 }
 
 _snapshot_worktree() {

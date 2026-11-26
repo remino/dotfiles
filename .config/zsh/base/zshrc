@@ -59,8 +59,7 @@ _fallback_prompt() {
 	autoload -Uz add-zsh-hook
 	add-zsh-hook -d precmd _fallback_prompt_precmd
 	add-zsh-hook precmd _fallback_prompt_precmd
-	PS1='%F{green}❯%f '
-	RPROMPT=''
+	_fallback_prompt_precmd
 }
 
 _fallback_prompt_precmd() {
@@ -68,13 +67,14 @@ _fallback_prompt_precmd() {
 	local time="$(date +%H:%M:%S)"
 	local columns="${COLUMNS:-80}"
 	local padding
+	local spacing
 
 	padding=$((columns - ${#directory} - ${#time}))
 
 	(( padding < 1 )) && padding=1
-	print -rn -- $'\e[34m'"$directory"$'\e[0m'
-	printf '%*s' "$padding" ''
-	print -r -- $'\e[36m'"$time"$'\e[0m'
+	printf -v spacing '%*s' "$padding" ''
+	PROMPT="%F{blue}${directory//\%/%%}%f${spacing}%F{cyan}${time}%f"$'\n'"%F{green}❯%f "
+	RPROMPT=''
 }
 
 # #######   #######  #######   #       #    #####
@@ -101,6 +101,27 @@ fi
 export ZSH_DISABLE_COMPFIX=true
 export ZSH_COMPDUMP="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/.zcompdump-${ZSH_VERSION}"
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/zsh" > /dev/null 2>&1
+
+# #      #  #   ######   #######    #####    #######   #     #
+# #      #  #  #            #      #     #   #      #   #   #
+# ########  #   ######      #     #       #  #      #    # #
+# #      #  #         #     #     #       #  #######      #
+# #      #  #  #      #     #      #     #   #     #      #
+# #      #  #   ######      #       #####    #      #     #
+
+# Persist interactive history and make commands available to other open shells.
+HISTFILE="${XDG_STATE_HOME:-$HOME/.local/state}/zsh/history"
+HISTSIZE=10000
+SAVEHIST=10000
+[ ! -d "${HISTFILE:h}" ] && mkdir -p "${HISTFILE:h}" > /dev/null 2>&1
+# HISTFILE is set here, after zsh's automatic history import. Load it now.
+fc -R "$HISTFILE" 2> /dev/null
+setopt append_history
+setopt inc_append_history
+setopt share_history
+setopt extended_history
+setopt hist_ignore_dups
+setopt hist_expire_dups_first
 
 # #######  #######  #######   #       #
 #    #     #        #      #  ##     ##
@@ -178,7 +199,7 @@ then
 	do
 		[ ! -d "$ZSH" ] && continue
 		export ZSH
-		[ ! -f "$ZSH/oh-my-zsh.sh" ] && unset ZSH && continue
+		[ ! -f "$ZSH/oh-my-zsh.sh" ] && unset ZSH && export ZSH && continue
 		break
 	done
 fi
@@ -203,7 +224,10 @@ share_ssh_agent
 zstyle :omz:plugins:ssh-agent agent-forwarding yes
 zstyle :omz:plugins:ssh-agent quiet yes
 
-_add_plugin_if_exists ssh-agent
+if _exists ssh-agent
+then
+	_add_plugin_if_exists ssh-agent
+fi
 
 #     #      #         #      #       ######   #######   ######
 #    # #     #         #     # #     #         #        #
@@ -231,15 +255,17 @@ alias e='echo'
 alias edit='eval "$EDITOR"'
 alias expal='omz plugin load globalias'
 alias f='printf'
-alias findreadme="find . -iname 'readme\.*' -maxdepth 2"
 alias lns='ln -s'
 alias imgo='image_optim'
 alias j='jeksite'
 alias js='jekyll'
+alias l='ls -la'
+alias ll='ls -l'
 alias m='mansite'
 alias mb='mansite build'
 alias mbd='mansite -b deploy'
 alias mbdp='mansite -b deploy && git push origin'
+alias md='mkdir -p'
 alias mdp='mansite deploy && git push origin'
 alias mm='middleman'
 alias extip4='curl -4Ls "$EXT_IP_URL" | xargs echo'
@@ -268,6 +294,9 @@ alias -g CP='| clipcopy && clippaste'
 alias -g CL='| wc -l'
 alias -g J='| jq'
 alias -g S='| sort'
+alias -g T='| tee'
+alias -g TA='| tee -a'
+alias -g TD='| tee -a $(date +%Y%m%dT%H%M%S%z).txt'
 alias -g U='| uniq'
 alias -g X='| xargs'
 
@@ -289,6 +318,7 @@ fi
 
 if _exists ssh
 then
+	alias sshc='ssh -F /dev/null'
 	alias sshp="ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no"
 fi
 
@@ -358,6 +388,8 @@ if _exists zoxide; then
 	if _plugin_exists zoxide; then
 		alias cd=z
 		alias cdi=zi
+		alias cdd=cdi
+		alias zz=zi
 
 		_add_plugin zoxide
 	fi
@@ -393,6 +425,22 @@ if [[ -f "$XDG_CONFIG_HOME/lynx/cyberwave.lss" ]]; then
 	export LYNX_LSS="$XDG_CONFIG_HOME/lynx/cyberwave.lss"
 fi
 
+# #######       #      #######  #######
+# #      #     # #        #     #
+# #      #    #   #       #     ######
+# #      #   #     #      #     #
+# #      #  #########     #     #
+# #######   #       #     #     #######
+
+if _exists date
+then
+	alias dateiso='date +%F'
+	alias datetimec='date "+%Y%m%dT%H%M%S%z"'
+	alias datetimeiso='date "+%Y-%m-%dT%H:%M:%S%z"'
+
+	_add_plugin_if_exists isodate
+fi
+
 # #######   #         #       #    #####   #  ##     #   ######
 # #      #  #         #       #   #     #  #  # #    #  #
 # #      #  #         #       #  #         #  #  #   #   ######
@@ -424,7 +472,6 @@ base64 encode64
 bundle bundler
 chroma colorize
 code vscode
-date isodate
 deno
 fd
 fd fdfind
@@ -667,32 +714,26 @@ then
 	alias rm='trash -F'
 fi
 
-# #     #      #      #######   #       #
-#  #   #      # #     #      #  ##     ##
-#   # #      #   #    #      #  # #   # #
-#    #      #     #   #      #  #  # #  #
-#    #     #########  #      #  #   #   #
-#    #     #       #  #######   #       #
+#   #####   #  #######   ####    #     #      #      #######   #       #
+#  #     #  #     #     #    #    #   #      # #     #      #  ##     ##
+# #         #     #      ##        # #      #   #    #      #  # #   # #
+# #   ####  #     #     #  ## #     #      #     #   #      #  #  # #  #
+#  #     #  #     #     #    #      #     #########  #      #  #   #   #
+#   #####   #     #      #### #     #     #       #  #######   #       #
 
-if _exists yadm
-then
-	cat <<ALIASES | while read -r alias cmd
+for cmd in git yadm
+do
+	if _exists "$cmd"
+	then
+		alias "${cmd:0:1}"="$cmd"
 
-a
-ap
-c
-co
-lo
-pl
-po
-st
-ALIASES
-	do
-		[ -z "$cmd" ] && cmd="$alias"
-		# shellcheck disable=SC2139
-		alias "y$alias"="yadm $cmd"
-	done
-fi
+		for alias in a ap c co lo pl po st
+		do
+			# shellcheck disable=SC2139
+			alias "${cmd:0:1}$alias"="$cmd $alias"
+		done
+	fi
+done
 
 # #######   ##     #  #######   #       #
 # #      #  # #    #  #      #  ##     ##
@@ -742,19 +783,6 @@ mdcd() {
 	[ $# -lt 1 ] && "Usage: mdcd <dir>"
 	mkdir -p "$1"
 	cd "$1"
-}
-
-readme() {
-	local readmefile="$( findreadme | head -n1 )"
-
-	[ -z "$readmefile" ] && echo "No readme file found" >&2 && return 1
-
-	if _exists glow; then
-		glow -p "$readmefile"
-		return
-	fi
-
-	less "$readmefile"
 }
 
 minifetch() {
@@ -1168,6 +1196,14 @@ fi
 # #       #     #       #####    #  #     ##
 
 _exists atuin && eval "$(atuin init zsh)"
+
+# Provide the essentials of Oh My Zsh's vi-mode plugin on systems without it.
+# Keep this after optional key-binding integrations such as Atuin.
+if ! _plugin_exists vi-mode
+then
+	bindkey -v
+	bindkey -M viins '^R' history-incremental-search-backward
+fi
 
 # #       #    #####
 # ##     ##   #     #
