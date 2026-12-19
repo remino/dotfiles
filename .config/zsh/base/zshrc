@@ -1156,6 +1156,11 @@ zstyle ':completion:*' insert-tab no
 # Prefer directories in the current directory before searching CDPATH.
 zstyle ':completion:*:cd:*' tag-order 'local-directories' 'path-directories'
 
+# Match `cd` candidates by case-insensitive substring in one pass, so a prefix
+# match doesn't hide other directories that contain the same text.
+zstyle ':completion:*:cd:*' matcher-list \
+	'm:{[:lower:]-_}={[:upper:]_-} l:|=* r:|=*'
+
 # fzf-tab renders the selection UI itself. Keep zsh's menu available when the
 # plugin is absent and normal completion is the fallback.
 if (( ${plugins[(Ie)fzf-tab]} ))
