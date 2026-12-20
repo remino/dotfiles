@@ -1,0 +1,22 @@
+#!/bin/sh
+
+# Start zsh with this checkout's rc files, without changing the home rc files.
+set -eu
+
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+repo="$(CDPATH= cd -- "$script_dir/../../.." && pwd)"
+zdotdir="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-zsh.XXXXXX")"
+
+cleanup() {
+	rm -rf "$zdotdir"
+}
+
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+ln -s "$repo/.config/zsh/base/zshenv" "$zdotdir/.zshenv"
+ln -s "$repo/.config/zsh/base/zshrc" "$zdotdir/.zshrc"
+
+ZDOTDIR="$zdotdir" zsh -i "$@"
