@@ -1153,19 +1153,35 @@ zstyle ':completion:*' matcher-list \
 # Complete at an empty prompt instead of inserting a literal tab character.
 zstyle ':completion:*' insert-tab no
 
-# Prefer directories in the current directory before searching CDPATH.
-zstyle ':completion:*:complete:cd:*' tag-order 'local-directories' 'path-directories'
+# `cd` is aliased to z when zoxide is available. Configure both completion
+# contexts so local directories take priority and matching behaves the same
+# either way. The per-tag matcher lets substring matches join prefix matches.
+# CDPATH is tried when there is no local match.
+zstyle ':completion::complete:cd:*' tag-order \
+	'local-directories' 'path-directories'
+zstyle ':completion:*:complete:cd:*:local-directories' matcher \
+	'm:{[:lower:][:upper:]}={[:upper:][:lower:]} l:|=* r:|=*'
+zstyle ':completion:*:complete:cd:*:local-directories' force-list always
+zstyle ':completion:*:complete:cd:*:path-directories' matcher \
+	'm:{[:lower:][:upper:]}={[:upper:][:lower:]} l:|=* r:|=*'
+zstyle ':completion:*:complete:cd:*:path-directories' force-list always
 
-# Match `cd` candidates by case-insensitive substring in one pass, so a prefix
-# match doesn't hide other directories that contain the same text.
-zstyle ':completion:*:complete:cd:*' matcher-list \
-	'm:{[:lower:]-_}={[:upper:]_-} l:|=* r:|=*'
+zstyle ':completion::complete:z:*' tag-order \
+	'local-directories' 'path-directories'
+zstyle ':completion:*:complete:z:*:local-directories' matcher \
+	'm:{[:lower:][:upper:]}={[:upper:][:lower:]} l:|=* r:|=*'
+zstyle ':completion:*:complete:z:*:local-directories' force-list always
+zstyle ':completion:*:complete:z:*:path-directories' matcher \
+	'm:{[:lower:][:upper:]}={[:upper:][:lower:]} l:|=* r:|=*'
+zstyle ':completion:*:complete:z:*:path-directories' force-list always
 
 # fzf-tab renders the selection UI itself. Keep zsh's menu available when the
 # plugin is absent and normal completion is the fallback.
 if (( ${plugins[(Ie)fzf-tab]} ))
 then
-	zstyle ':completion:*' menu no
+	zstyle ':completion:*:*:*:*:*' menu no
+	zstyle ':fzf-tab:complete:cd:*' fzf-flags --ignore-case
+	zstyle ':fzf-tab:complete:z:*' fzf-flags --ignore-case
 fi
 
 # #######  ########      #
