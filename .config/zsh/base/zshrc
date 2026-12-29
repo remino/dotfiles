@@ -598,6 +598,9 @@ baturl() {
 if _exists 7zz; then
 	if ! alias 7z >/dev/null 2>&1; then
 		alias 7z=7zz
+
+		# Max compression, no macOS files (Finder DS store or resource forks)
+		alias 7zmax="7z a -t7z -mx=9 -m0=LZMA2 -ms=on '-xr!.DS_Store' '-xr!._*'"
 	fi
 fi
 
