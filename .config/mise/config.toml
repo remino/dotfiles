@@ -1,0 +1,10 @@
+[env]
+CC = "clang"
+CXX = "clang++"
+
+[tools]
+deno = "2.5.4"
+nodejs = "22.21.1"
+php = "8.4.7"
+python = ["3.10.8", "2.7.18"]
+ruby = "3.4.2"
